@@ -53,24 +53,26 @@ public class GameHandler : MonoBehaviour
 
     const string HeroGenPrompt = "Please Generate the Name and Health stat for a hero in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
-    // Every part of this grammar has a bounded length, so the model always reaches the end quickly.
-    // (The old [a-zA-z' -]+ and [0-9]+ rules had no upper limit, so the model could sometimes keep
-    // generating name characters or digits for a very long time.)
-    const string CharacterPromptGrammar =
-        "root ::= \"Name: \" name \" \" name \", Health: \" health\n" +
-        "name ::= [A-Z] [a-z']{1,14}\n" +
-        "health ::= \"7\" [5-9] | [89] [0-9] | \"1\" [0-9] [0-9] | \"200\"";
 
-    // Hard cap on generated tokens. "Name: Xxxxx Yyyyy, Health: 123" is roughly 15 tokens.
-    const int MaxCharacterTokens = 40;
+    const string AbilityGenPrompt = "Please Generate the Name and Attack stat for a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. Please do not include any offensive material.";
+
+    //Grammar generated with help from Claude AI.
+    const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
+                                          "name ::= [A-Z][a-z]{2,11}\n" + " health ::= [0-9]{2,3}";
+
+    //Grammar generated with help from Claude AI.
+    const string AbilityPromptGrammar = "root ::= \"Name: \" name \" Attack: \" attack \" ArmorGiven: \" armor \n" +
+                                          "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}";
 
     LLMAgent Agent = null;
+
+    const int AbilitiesPerChar = 3;
 
     private void Awake()
     {
 
         Agent = GetComponent<LLMUnity.LLMAgent>();
-        Agent.seed = Random.Range(1, 10000);
+        RandomizeLLMSeed();
 
     }
 
@@ -80,43 +82,76 @@ public class GameHandler : MonoBehaviour
         Character Hero = new Character(0);
         Character EnemyOne = new Character(0);
 
-        StartCoroutine(GenerateAllCharacters(Hero, EnemyOne));
+        StartCoroutine(GenerateAllCharacters());
 
     }
 
-    // Run requests one after another. Both share the same LLMAgent (one chat history and one
-    // grammar/settings), so firing them at the same time made them compete and mix their history.
-    IEnumerator GenerateAllCharacters(Character Hero, Character EnemyOne)
+    IEnumerator GenerateAllCharacters()
     {
+
+        Character Hero = new Character(0);
+        Character EnemyOne = new Character(0);
+        Character EnemyTwo = new Character(0);
+        Character EnemyThree = new Character(0);
+
         yield return GenerateCharacterDetails(true, Hero);
         yield return GenerateCharacterDetails(false, EnemyOne);
+        yield return GenerateCharacterDetails(false, EnemyTwo);
+        yield return GenerateCharacterDetails(false, EnemyThree);
+
     }
 
     IEnumerator GenerateCharacterDetails(bool IsPlayer, Character C)
     {
 
+        RandomizeLLMSeed();
+
         Agent.grammar = CharacterPromptGrammar;
-        Agent.numPredict = MaxCharacterTokens;
 
         string SelectedPrompt = IsPlayer ? HeroGenPrompt : EnemyGenPrompt;
 
-        // addToHistory = false: each character is a fresh, independent request, so the prompt
-        // doesn't grow with earlier answers and no ClearHistory() is needed afterwards.
-        Task<string> task = Agent.Chat(SelectedPrompt, null, null, false);
+        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, true);
 
-        while (!task.IsCompleted) {
+        while (!_Task.IsCompleted) {
             yield return null;
         }
 
-        Debug.Log(task.Result);
+        Debug.Log(_Task.Result);
 
         string Name;
         string Health;
 
-        ParseCharacterDetails(task.Result, out Name, out Health);
+        ParseCharacterDetails(_Task.Result, out Name, out Health);
 
         C.Name = Name;
         C.Health = int.Parse(Health);
+
+        for (int i = 0; i < AbilitiesPerChar; i++) {
+
+            SelectedPrompt = AbilityGenPrompt;
+
+            Agent.grammar = AbilityPromptGrammar;
+            RandomizeLLMSeed();
+
+            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, true);
+
+            while (!AbilityTask.IsCompleted) {
+                yield return null;
+            }
+
+            string AbilityName;
+            string Attack;
+            string ArmorGiven;
+
+            Debug.Log(AbilityTask.Result);
+
+            ParseAbilityDetails(AbilityTask.Result, out AbilityName, out Attack, out ArmorGiven);
+
+            C.OwnedAbilities.Add(new Ability(AbilityName, int.Parse(Attack), int.Parse(ArmorGiven)));
+
+        }
+
+        Agent.ClearHistory();
 
     }
 
@@ -128,16 +163,65 @@ public class GameHandler : MonoBehaviour
     void ParseCharacterDetails(string LLMOutput, out string Name, out string Health)
     {
 
-        // Output looks like "Name: First Last, Health: 123" (guaranteed by the grammar).
-        var Match = System.Text.RegularExpressions.Regex.Match(LLMOutput, @"Name:\s*(.+?),\s*Health:\s*(\d+)");
+        string Workspace = LLMOutput;
 
-        Name = Match.Groups[1].Value.Trim();
-        Health = Match.Groups[2].Value;
+        int Index = Workspace.IndexOf(" ");
+        Workspace = Workspace.Substring(Index).Trim();
+
+        Index = Workspace.IndexOf(" ");
+        Name = Workspace.Substring(0, Index);
+
+        Workspace = Workspace.Substring(Index).Trim();
+        Index = Workspace.IndexOf(" ");
+
+        Name += " " + Workspace.Substring(0, Index);
+
+        //Health
+        Index = Workspace.IndexOf(':');
+        Workspace = Workspace.Substring(Index + 2);
+
+        Health = Workspace;
 
         Debug.Log(Name);
         Debug.Log(Health);
 
 
+    }
+
+    void ParseAbilityDetails(string LLMOutput, out string Name, out string Attack, out string ArmorGiven)
+    {
+
+        string Workspace = LLMOutput;
+
+        int Index = Workspace.IndexOf(" ");
+        Workspace = Workspace.Substring(Index).Trim();
+
+        Index = Workspace.IndexOf(" ");
+        Name = Workspace.Substring(0, Index);
+
+        //Attack
+        Index = Workspace.IndexOf(':');
+        Workspace = Workspace.Substring(Index + 2);
+
+        Index = Workspace.IndexOf(' ');
+        Attack = Workspace.Substring(0, Index).Trim();
+
+        //ArmorGiven
+        Index = Workspace.IndexOf(':');
+        Workspace = Workspace.Substring(Index + 2);
+
+        ArmorGiven = Workspace;
+
+        Debug.Log(Name);
+        Debug.Log(Attack);
+        Debug.Log(ArmorGiven);
+
+
+    }
+
+    void RandomizeLLMSeed()
+    {
+        Agent.seed = Random.RandomRange(1, 1000000);
     }
 
 }
