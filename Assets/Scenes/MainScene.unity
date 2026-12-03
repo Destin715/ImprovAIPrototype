@@ -387,10 +387,10 @@ MonoBehaviour:
   _port: 13333
   numRetries: 5
   _grammar: 'root ::= "Name: "  [a-zA-z'' -]+ ", Health: " [0-9]+'
-  numPredict: 40
+  numPredict: -1
   cachePrompt: 0
   seed: -1
-  temperature: 2
+  temperature: 0.114
   topK: 100
   topP: 0.947
   minP: 0.05

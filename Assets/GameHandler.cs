@@ -5,44 +5,96 @@ using System.Collections;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 
+public enum StatusEffectType
+{
+    None,
+    Burn,
+    ArmorDegrade,
+    Stunned
+}
+
+public struct StatusEffect
+{
+    public StatusEffectType ThisSEType;
+    public int Stacks;
+    public int StacksDecrementedPerTurn;
+    public string Name;
+
+    public StatusEffect(StatusEffectType SEType)
+    {
+        Stacks = 0;
+        StacksDecrementedPerTurn = 3;
+        ThisSEType = SEType;
+        Name = "";
+        
+        SetName();
+
+    }
+
+    public StatusEffect(StatusEffectType SEType, int StacksDecPerTurn)
+    {
+        Stacks = 0;
+        StacksDecrementedPerTurn = StacksDecPerTurn;
+        ThisSEType = SEType;
+        Name = "";
+
+        SetName();
+
+    }
+
+    public void AddStacks(int StacksToAdd)
+    {
+        Stacks += StacksToAdd;
+    }
+
+    public void RemoveStacks(int StacksToRemove)
+    {
+        Stacks -= StacksToRemove;
+    }
+
+    void SetName()
+    {
+
+        string NameString = "None";
+
+        switch (ThisSEType) {
+
+            case StatusEffectType.Burn:
+                NameString = "Burn";
+                break;
+
+            case StatusEffectType.ArmorDegrade:
+                NameString = "Armor Degrade";
+                break;
+
+            case StatusEffectType.Stunned:
+                NameString = "Stunned";
+                break;
+        }
+
+        Name = NameString;
+
+    }
+
+}
+
 public struct Ability
 {
 
     public string Name;
     public int Attack;
     public int Armor;
+    public StatusEffectType ThisSEType;
 
-    public Ability(string name, int attack, int armor)
+
+    public Ability(string name, int attack, int armor, StatusEffectType SEType)
     {
         this.Name = name;
         this.Attack = attack;
         this.Armor = armor;
-    } 
 
-}
+        ThisSEType = SEType;
 
-public struct Character
-{
-
-    public string Name;
-    public int Health;
-    public int CurrentArmor;
-    public List<Ability> OwnedAbilities;
-
-    public Character(string name, int StartingHealth, List<Ability> StartingAbilities)
-    {
-        Name = name;
-        Health = StartingHealth;
-        OwnedAbilities = StartingAbilities;
-        CurrentArmor = 0;
-    }
-
-    public Character(int StartingHealth)
-    {
-        Health = StartingHealth;
-        OwnedAbilities = new List<Ability>();
-        CurrentArmor = 0;
-        Name = "";
     }
 
 }
@@ -54,15 +106,15 @@ public class GameHandler : MonoBehaviour
     const string HeroGenPrompt = "Please Generate the Name and Health stat for a hero in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
 
-    const string AbilityGenPrompt = "Please Generate the Name and Attack stat for a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. Please do not include any offensive material.";
+    const string AbilityGenPrompt = "Please Generate the Name and Attack stat for a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. If there is no Status Effect, se_type should return 0. Else, it should returen 1, 2, or 3. Please do not include any offensive material.";
 
     //Grammar generated with help from Claude AI.
     const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
                                           "name ::= [A-Z][a-z]{2,11}\n" + " health ::= [0-9]{2,3}";
 
     //Grammar generated with help from Claude AI.
-    const string AbilityPromptGrammar = "root ::= \"Name: \" name \" Attack: \" attack \" ArmorGiven: \" armor \n" +
-                                          "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}";
+    const string AbilityPromptGrammar = "root ::= \"Name: \" name \" Attack: \" attack \" ArmorGiven: \" armor \" StatusEffect_Type: \" se_type \n" +
+                                          "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}\n" + " se_type ::= [0-3]{1}";
 
     LLMAgent Agent = null;
 
@@ -99,6 +151,11 @@ public class GameHandler : MonoBehaviour
         yield return GenerateCharacterDetails(false, EnemyTwo);
         yield return GenerateCharacterDetails(false, EnemyThree);
 
+        Hero.PrintCharacterDetails();
+        EnemyOne.PrintCharacterDetails();
+        EnemyTwo.PrintCharacterDetails();
+        EnemyThree.PrintCharacterDetails();
+
     }
 
     IEnumerator GenerateCharacterDetails(bool IsPlayer, Character C)
@@ -116,7 +173,7 @@ public class GameHandler : MonoBehaviour
             yield return null;
         }
 
-        Debug.Log(_Task.Result);
+        //Debug.Log(_Task.Result);
 
         string Name;
         string Health;
@@ -139,15 +196,16 @@ public class GameHandler : MonoBehaviour
                 yield return null;
             }
 
+            Debug.Log(AbilityTask.Result);
+
             string AbilityName;
             string Attack;
             string ArmorGiven;
+            string String_StatusEffectType;
 
-            Debug.Log(AbilityTask.Result);
+            ParseAbilityDetails(AbilityTask.Result, out AbilityName, out Attack, out ArmorGiven, out String_StatusEffectType);
 
-            ParseAbilityDetails(AbilityTask.Result, out AbilityName, out Attack, out ArmorGiven);
-
-            C.OwnedAbilities.Add(new Ability(AbilityName, int.Parse(Attack), int.Parse(ArmorGiven)));
+            C.OwnedAbilities.Add(new Ability(AbilityName, int.Parse(Attack), int.Parse(ArmorGiven), StatusEffectType.None));
 
         }
 
@@ -182,13 +240,10 @@ public class GameHandler : MonoBehaviour
 
         Health = Workspace;
 
-        Debug.Log(Name);
-        Debug.Log(Health);
-
 
     }
 
-    void ParseAbilityDetails(string LLMOutput, out string Name, out string Attack, out string ArmorGiven)
+    void ParseAbilityDetails(string LLMOutput, out string Name, out string Attack, out string ArmorGiven, out string String_StatusEffectType)
     {
 
         string Workspace = LLMOutput;
@@ -210,12 +265,14 @@ public class GameHandler : MonoBehaviour
         Index = Workspace.IndexOf(':');
         Workspace = Workspace.Substring(Index + 2);
 
-        ArmorGiven = Workspace;
+        Index = Workspace.IndexOf(' ');
+        ArmorGiven = Workspace.Substring(0, Index).Trim();
 
-        Debug.Log(Name);
-        Debug.Log(Attack);
-        Debug.Log(ArmorGiven);
+        //StatusEffectType
+        Index = Workspace.IndexOf(':');
+        Workspace = Workspace.Substring(Index + 2);
 
+        String_StatusEffectType = Workspace;
 
     }
 
