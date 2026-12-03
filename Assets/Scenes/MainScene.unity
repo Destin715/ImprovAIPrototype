@@ -390,12 +390,12 @@ MonoBehaviour:
   numPredict: -1
   cachePrompt: 0
   seed: -1
-  temperature: 0.114
-  topK: 100
+  temperature: 1.56
+  topK: 42
   topP: 0.947
   minP: 0.05
   repeatPenalty: 1
-  presencePenalty: 0
+  presencePenalty: 0.505
   frequencyPenalty: 0
   typicalP: 1
   repeatLastN: 64
@@ -434,14 +434,14 @@ MonoBehaviour:
   _parallelPrompts: 1
   _contextSize: 8192
   _batchSize: 512
-  _model: llama-3.2-1b-instruct-q4_k_m.gguf
+  _model: llama-3.2-3b-instruct-q4_k_m.gguf
   _flashAttention: 0
   _reasoning: 0
   _lora: 
   _loraWeights: 
   dontDestroyOnLoad: 1
   _embeddingsOnly: 0
-  _embeddingLength: 2048
+  _embeddingLength: 3072
   minContextLength: 0
   maxContextLength: 131072
 --- !u!4 &1235276056

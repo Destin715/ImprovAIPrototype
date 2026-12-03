@@ -106,15 +106,15 @@ public class GameHandler : MonoBehaviour
     const string HeroGenPrompt = "Please Generate the Name and Health stat for a hero in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
 
-    const string AbilityGenPrompt = "Please Generate the Name and Attack stat for a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. If there is no Status Effect, se_type should return 0. Else, it should returen 1, 2, or 3. Please do not include any offensive material.";
+    const string AbilityGenPrompt = "Please Generate the Name, Attack, ArmorGiven, and StatusEffect stats for an ability on a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. Armor Given describes the defensive armor given to the player when enacted. Generally should be inversely correlated to high attack., very possible this is 0. If there is no Status Effect, se_type should return 0. Else, it should returen 1, 2, or 3. Please do not include any offensive material.";
 
     //Grammar generated with help from Claude AI.
     const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
                                           "name ::= [A-Z][a-z]{2,11}\n" + " health ::= [0-9]{2,3}";
 
     //Grammar generated with help from Claude AI.
-    const string AbilityPromptGrammar = "root ::= \"Name: \" name \" Attack: \" attack \" ArmorGiven: \" armor \" StatusEffect_Type: \" se_type \n" +
-                                          "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}\n" + " se_type ::= [0-3]{1}";
+    const string AbilityPromptGrammar = "root ::= \"Name: \" name \" Attack: \" attack \" ArmorGiven: \" armor \" StatusEffect_Type: \" setype \n" +
+                                          "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}\n" + " setype ::= [0-3]{1}";
 
     LLMAgent Agent = null;
 
@@ -167,7 +167,7 @@ public class GameHandler : MonoBehaviour
 
         string SelectedPrompt = IsPlayer ? HeroGenPrompt : EnemyGenPrompt;
 
-        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, true);
+        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, false);
 
         while (!_Task.IsCompleted) {
             yield return null;
@@ -190,7 +190,7 @@ public class GameHandler : MonoBehaviour
             Agent.grammar = AbilityPromptGrammar;
             RandomizeLLMSeed();
 
-            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, true);
+            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, false);
 
             while (!AbilityTask.IsCompleted) {
                 yield return null;
@@ -278,7 +278,7 @@ public class GameHandler : MonoBehaviour
 
     void RandomizeLLMSeed()
     {
-        Agent.seed = Random.RandomRange(1, 1000000);
+        Agent.seed = Random.Range(1, 1000000);
     }
 
 }
