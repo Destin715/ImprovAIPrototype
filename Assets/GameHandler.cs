@@ -9,8 +9,8 @@ public enum StatusEffectType
 {
     None,
     Burn,
-    ArmorDegrade,
-    Stunned
+    Rusted,
+    Frozen
 }
 
 public struct StatusEffect
@@ -63,12 +63,12 @@ public struct StatusEffect
                 NameString = "Burn";
                 break;
 
-            case StatusEffectType.ArmorDegrade:
-                NameString = "Armor Degrade";
+            case StatusEffectType.Rusted:
+                NameString = "Rusted";
                 break;
 
-            case StatusEffectType.Stunned:
-                NameString = "Stunned";
+            case StatusEffectType.Frozen:
+                NameString = "Frozen";
                 break;
         }
 
