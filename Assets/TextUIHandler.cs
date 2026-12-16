@@ -8,6 +8,12 @@ public class TextUIHandler : MonoBehaviour
 
     [SerializeField] TextMeshProUGUI StorybookTMP = null;
 
+    string CurrentFullText = "";
+    string CurrentDisplayText = "";
+
+    float BetweenCharsTime = 0.1f;
+    float BetweenCharsTimer = 0.0f;
+
     private void Awake()
     {
 
@@ -26,14 +32,47 @@ public class TextUIHandler : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        
+
+        if (CurrentFullText != "" && CurrentFullText == CurrentDisplayText) {
+
+            if (Input.GetKeyDown(KeyCode.Return)) {
+
+                GameHandler.Instance.TextIsDone();
+
+            }
+
+        }
+
+        if (CurrentFullText != "" && CurrentFullText != CurrentDisplayText) {
+
+            if (Input.GetKeyDown(KeyCode.Return)) {
+                CurrentDisplayText = CurrentFullText;
+            }  else {
+
+                BetweenCharsTimer -= Time.deltaTime;
+
+                if (BetweenCharsTimer <= 0.0f) {
+                    CurrentDisplayText += CurrentFullText[CurrentDisplayText.Length];
+                    BetweenCharsTimer = BetweenCharsTime;
+                }
+
+            }
+
+            StorybookTMP.text = CurrentDisplayText;
+
+        }
+
     }
 
     public void DisplayStorybookText(string Text)
     {
 
+        GameHandler.Instance.WaitingForPlayerToMoveOffText = true;
+
         ShowDisableStorybookText(true);
-        StorybookTMP.text = Text;
+        CurrentFullText = Text;
+        CurrentDisplayText = "";
+        //StorybookTMP.text = Text;
         CameraHandler.Instance.GoToTextPosition();
     }
 
@@ -41,6 +80,7 @@ public class TextUIHandler : MonoBehaviour
     {
         StorybookTMP.enabled = Value;
         CameraHandler.Instance.GoToMainPosition();
+        CurrentFullText = "";
     }
 
 
