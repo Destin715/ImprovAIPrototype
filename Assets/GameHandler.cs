@@ -255,7 +255,7 @@ public class GameHandler : MonoBehaviour
 
         string SelectedPrompt = IsPlayer ? HeroGenPrompt : EnemyGenPrompt;
 
-        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, true);
+        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, false);
 
         while (!_Task.IsCompleted) {
             yield return null;
@@ -471,7 +471,7 @@ public class GameHandler : MonoBehaviour
                             yield return null;
                         }
 
-                        ChoosingTarget = AliveEnemies[ReceivedInput];
+                        ChoosingTarget = AliveEnemies[ReceivedInput - 1];
 
                         ChosenTarget = ChoosingTarget;
 
