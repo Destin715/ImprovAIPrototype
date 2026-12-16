@@ -8,6 +8,7 @@ using static UnityEngine.Rendering.DebugUI.Table;
 using System.Diagnostics.Contracts;
 using UnityEngine.TextCore.Text;
 using System;
+using System.Reflection.Metadata;
 
 public enum GameState
 {
@@ -136,6 +137,8 @@ public class GameHandler : MonoBehaviour
     public static GameHandler Instance;
 
     const string LocationGenPrompt = "Please generate the name of a location for a battle in a fantasy setting. Write only the name.";
+
+    const string BeginningStoryReadOnlyPrompt = "You are a fantasy writer describing the start of a battle between fantasy characters. Characters are meeting for the first time before they start fighting. The location of the battle is named [Location]. The hero's name is [Hero]. The enemy names are [1], [2], and [3]. Write some narration setting the scene.";
 
     const string HeroGenPrompt = "Please Generate the Name and Health stat for a hero in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
@@ -392,6 +395,24 @@ public class GameHandler : MonoBehaviour
         Debug.Log("MainGameLoop Starting");
 
         _LLM.SetLoraWeight("storybookLoRA.gguf", 1f);
+
+        Agent.grammar = FlavorTextGrammer;
+
+        string PreludePrompt = $"You are a fantasy writer describing the start of a battle between fantasy characters. Characters are meeting for the first time before they start fighting. The location of the battle is named {LocationName}. The hero's name is {Hero.Name}. The enemy names are {Enemies[0].Name}, {Enemies[1].Name}, and {Enemies[2].Name}. Write some narration setting the scene.";
+
+        Task<string> _Task = Agent.Chat(PreludePrompt, null, null, false);
+
+        while (!_Task.IsCompleted) {
+            yield return null;
+        }
+
+        TextUIHandler.Instance.DisplayStorybookText(_Task.Result);
+
+        while (WaitingForPlayerToMoveOffText) {
+            yield return null;
+        }
+
+        TextUIHandler.Instance.ShowDisableStorybookText(false);
 
         //_LLM.SetLora("storybookLoRA.gguf");
 
