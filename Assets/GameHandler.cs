@@ -133,6 +133,8 @@ public struct Ability
 public class GameHandler : MonoBehaviour
 {
 
+    const string LocationGenPrompt = "Please generate the name of a location for a battle in a fantasy setting. Write only the name.";
+
     const string HeroGenPrompt = "Please Generate the Name and Health stat for a hero in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
 
@@ -141,6 +143,8 @@ public class GameHandler : MonoBehaviour
     
     //We redefine this below so we can plug actual variables into it but this is the unaltered version.
     const string AbilityApplyPromptReadOnly = "You are a fantasy writer describing a battle between fantasy characters. Certain abilities are offensive, some are defensive. Some of them have an elemental power. [Caster] cast the spell [Spell] is a[Defensive / Offensive] spell that was used on [Target], who is a[Hero / Enemy]. [Target] now has [+Armor/-Health]. They also now have the status effect of [Burn/etc]. [Target] is [Alive/Weak/Dead]. Please use this information to craft a story of what happened. Only use 2-3 sentences.";
+
+    const string LocationPromptGrammar = "root ::= [A-Za-z ']{2,11}";
 
     //Grammar generated with help from Claude AI.
     const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
@@ -154,6 +158,8 @@ public class GameHandler : MonoBehaviour
 
     LLMAgent Agent = null;
     LLM _LLM = null;
+
+    string LocationName = "";
 
     Character Hero = new Character(0, true);
 
@@ -169,7 +175,8 @@ public class GameHandler : MonoBehaviour
     private void Awake()
     {
         _LLM = GetComponent<LLM>();
-        _LLM.SetLora("storybookLoRA.gguf");
+        //_LLM.SetLora("storybookLoRA.gguf");
+        
         Agent = GetComponent<LLMUnity.LLMAgent>();
         RandomizeLLMSeed();
     }
@@ -181,6 +188,16 @@ public class GameHandler : MonoBehaviour
 
     IEnumerator GenerateAllCharacters()
     {
+
+        Agent.grammar = LocationPromptGrammar;
+        Task<string> _Task = Agent.Chat(LocationGenPrompt, null, null, false);
+
+        while (!_Task.IsCompleted) {
+            yield return null;
+        }
+
+        LocationName = _Task.Result;
+        Debug.Log(LocationName);
 
         Enemies.Add(new Character(0, false));
         Enemies.Add(new Character(0, false));
@@ -197,6 +214,8 @@ public class GameHandler : MonoBehaviour
         Enemies[2].PrintCharacterDetails();
 
         Debug.Log("Done Generating.");
+
+        LoadingScreenHandler.Instance.StartFadeOut();
 
         Agent.grammar = "";
 
@@ -510,11 +529,11 @@ public class GameHandler : MonoBehaviour
 
         WaitingForLLM = false;
 
-        UIHandler.Instance.DisplayStorybookText(AbilityFlavorTextTask.Result);
+        TextUIHandler.Instance.DisplayStorybookText(AbilityFlavorTextTask.Result);
 
         yield return new WaitForSeconds(5);
 
-        UIHandler.Instance.ShowDisableStorybookText(false);
+        TextUIHandler.Instance.ShowDisableStorybookText(false);
 
     }
 
