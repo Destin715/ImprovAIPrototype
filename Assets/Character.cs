@@ -7,14 +7,19 @@ public class Character
 
     public string Name;
     public int Health;
+    public int MaxHealth;
     public int CurrentArmor;
     public List<Ability> OwnedAbilities;
 
+    public bool IsHero;
+
     public List<StatusEffect> CurrentStatusEffects = new List<StatusEffect>();
 
-    public Character(string name, int StartingHealth, List<Ability> StartingAbilities)
+    public Character(string name, bool Hero, int StartingHealth, List<Ability> StartingAbilities)
     {
         Name = name;
+        IsHero = Hero;
+        MaxHealth = StartingHealth;
         Health = StartingHealth;
         OwnedAbilities = StartingAbilities;
         CurrentArmor = 0;
@@ -23,9 +28,12 @@ public class Character
 
     }
 
-    public Character(int StartingHealth)
+    public Character(int StartingHealth, bool Hero)
     {
+        MaxHealth = StartingHealth;
         Health = StartingHealth;
+        IsHero = Hero;
+        
         OwnedAbilities = new List<Ability>();
         CurrentArmor = 0;
         Name = "";
@@ -66,6 +74,34 @@ public class Character
 
     }
 
+    public void ApplyAbilityToCharacter(Ability A)
+    {
 
+        CurrentArmor += A.Armor;
+        TakeDamage(A.Attack);
+
+   
+        //TODO StatusEffect
+
+    }
+
+    public void TakeDamage(int Damage)
+    {
+
+        int DamageThatArmorAbsorbed = Mathf.Min(CurrentArmor, Damage);
+
+        CurrentArmor -= DamageThatArmorAbsorbed;
+        Damage -= DamageThatArmorAbsorbed;
+
+        Health -= Damage;
+
+        Health = Mathf.Clamp(Health, 0, MaxHealth);
+
+    }
+
+    public bool IsDead()
+    {
+        return Health <= 0;
+    }
 
 }

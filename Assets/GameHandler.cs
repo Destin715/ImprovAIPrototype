@@ -4,6 +4,17 @@ using System.Collections.Generic;
 using System.Collections;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
+using static UnityEngine.Rendering.DebugUI.Table;
+using System.Diagnostics.Contracts;
+using UnityEngine.TextCore.Text;
+using System;
+
+public enum GameState
+{
+    Loading,
+    PlayerTurn,
+    EnemyTurn
+}
 
 public enum StatusEffectType
 {
@@ -93,8 +104,27 @@ public struct Ability
         this.Attack = attack;
         this.Armor = armor;
 
+        //We have to enforce strict offensive/defensive abilities because the LLM is not cooperating.
+        if (Attack > Armor) {
+            Armor = 0;
+        } else {
+            Attack = 0;
+        }
+
         ThisSEType = SEType;
 
+    }
+
+    public string GetPrintString()
+    {
+
+        return $"{Name}: Attack: {Attack}, Armor: {Armor}";
+
+    }
+
+    public bool IsOffensive()
+    {
+        return Attack > Armor;
     }
 
 }
@@ -106,55 +136,71 @@ public class GameHandler : MonoBehaviour
     const string HeroGenPrompt = "Please Generate the Name and Health stat for a hero in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
 
-    const string AbilityGenPrompt = "Please Generate the Name, Attack, ArmorGiven, and StatusEffect stats for an ability on a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. Armor Given describes the defensive armor given to the player when enacted. Generally should be inversely correlated to high attack., very possible this is 0. If there is no Status Effect, se_type should return 0. Else, it should returen 1, 2, or 3. Please do not include any offensive material.";
+    
+    const string AbilityGenPrompt = "Please Generate the Name, Attack, ArmorGiven, and StatusEffect stats for an ability on a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. If Armor Given is higher than attack, this ability will be used as a defensive ability and it should be named as such. If there is no Status Effect, se_type should return 0. Else, it should returen 1, 2, or 3. Please do not include any offensive material.";
+    
+    //We redefine this below so we can plug actual variables into it but this is the unaltered version.
+    const string AbilityApplyPromptReadOnly = "You are a fantasy writer describing a battle between fantasy characters. Certain abilities are offensive, some are defensive. Some of them have an elemental power. [Caster] cast the spell [Spell] is a[Defensive / Offensive] spell that was used on [Target], who is a[Hero / Enemy]. [Target] now has [+Armor/-Health]. They also now have the status effect of [Burn/etc]. [Target] is [Alive/Weak/Dead]. Please use this information to craft a story of what happened. Only use 2-3 sentences.";
 
     //Grammar generated with help from Claude AI.
     const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
-                                          "name ::= [A-Z][a-z]{2,11}\n" + " health ::= [0-9]{2,3}";
+    "name ::= [A-Z][a-z]{2,11}\n" + " health ::= [0-9]{2,3}";
 
     //Grammar generated with help from Claude AI.
     const string AbilityPromptGrammar = "root ::= \"Name: \" name \" Attack: \" attack \" ArmorGiven: \" armor \" StatusEffect_Type: \" setype \n" +
-                                          "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}\n" + " setype ::= [0-3]{1}";
+    "name ::= [A-Z][a-z]{2,11}\n" + " attack ::= [0-9]{1,2}\n" + " armor ::= [0-9]{1,2}\n" + " setype ::= [0-3]{1}";
+
+    const string FlavorTextGrammer = "root ::= [A-Za-z.,'!?: ]{1,300}";
 
     LLMAgent Agent = null;
+    LLM _LLM = null;
 
+    Character Hero = new Character(0, true);
+
+    List<Character> Enemies = new List<Character>();
+
+    GameState State = GameState.Loading;
     const int AbilitiesPerChar = 3;
+
+    Character ChoosingTarget = null;
+
+    bool WaitingForLLM = false;
 
     private void Awake()
     {
-
+        _LLM = GetComponent<LLM>();
+        _LLM.SetLora("storybookLoRA.gguf");
         Agent = GetComponent<LLMUnity.LLMAgent>();
         RandomizeLLMSeed();
-
     }
 
     private void Start()
     {
-
-        Character Hero = new Character(0);
-        Character EnemyOne = new Character(0);
-
         StartCoroutine(GenerateAllCharacters());
-
     }
 
     IEnumerator GenerateAllCharacters()
     {
 
-        Character Hero = new Character(0);
-        Character EnemyOne = new Character(0);
-        Character EnemyTwo = new Character(0);
-        Character EnemyThree = new Character(0);
+        Enemies.Add(new Character(0, false));
+        Enemies.Add(new Character(0, false));
+        Enemies.Add(new Character(0, false));
 
         yield return GenerateCharacterDetails(true, Hero);
-        yield return GenerateCharacterDetails(false, EnemyOne);
-        yield return GenerateCharacterDetails(false, EnemyTwo);
-        yield return GenerateCharacterDetails(false, EnemyThree);
+        yield return GenerateCharacterDetails(false, Enemies[0]);
+        yield return GenerateCharacterDetails(false, Enemies[1]);
+        yield return GenerateCharacterDetails(false, Enemies[2]);
 
         Hero.PrintCharacterDetails();
-        EnemyOne.PrintCharacterDetails();
-        EnemyTwo.PrintCharacterDetails();
-        EnemyThree.PrintCharacterDetails();
+        Enemies[0].PrintCharacterDetails();
+        Enemies[1].PrintCharacterDetails();
+        Enemies[2].PrintCharacterDetails();
+
+        Debug.Log("Done Generating.");
+
+        Agent.grammar = "";
+
+        StartCoroutine(MainGameLoop());
 
     }
 
@@ -182,6 +228,7 @@ public class GameHandler : MonoBehaviour
 
         C.Name = Name;
         C.Health = int.Parse(Health);
+        C.MaxHealth = C.Health;
 
         for (int i = 0; i < AbilitiesPerChar; i++) {
 
@@ -190,7 +237,7 @@ public class GameHandler : MonoBehaviour
             Agent.grammar = AbilityPromptGrammar;
             RandomizeLLMSeed();
 
-            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, false);
+            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, true);
 
             while (!AbilityTask.IsCompleted) {
                 yield return null;
@@ -278,7 +325,237 @@ public class GameHandler : MonoBehaviour
 
     void RandomizeLLMSeed()
     {
-        Agent.seed = Random.Range(1, 1000000);
+        Agent.seed = UnityEngine.Random.Range(1, 1000000);
+    }
+
+    IEnumerator MainGameLoop()
+    {
+
+        Debug.Log("MainGameLoop Starting");
+
+        //_LLM.SetLora("storybookLoRA.gguf");
+
+        bool GameOver = false;
+
+        Debug.Log("MainGameLoop Started");
+
+        do {
+
+            State = GameState.PlayerTurn;
+
+            string PlayerAbilitiesPrintString = "";
+
+            int Counter = 1;
+
+            foreach (Ability A in Hero.OwnedAbilities) {
+
+                PlayerAbilitiesPrintString += $"{Counter}) " + A.GetPrintString() + "\n";
+
+                Counter++;
+
+            }
+
+            Debug.Log(PlayerAbilitiesPrintString);
+
+            do {
+
+                int AbilityChosen = -1;
+
+                if (Input.GetKeyDown(KeyCode.Alpha1)) {
+                    AbilityChosen = 0;
+                } else if (Input.GetKeyDown(KeyCode.Alpha2)) {
+                    AbilityChosen = 1;
+                } else if (Input.GetKeyDown(KeyCode.Alpha3)) {
+                    AbilityChosen = 2;
+                }
+
+                if (AbilityChosen > -1) {
+
+                    Ability ChosenAbility = Hero.OwnedAbilities[AbilityChosen];
+                    Character ChosenTarget = Hero;
+
+                    if (ChosenAbility.IsOffensive()) {
+
+                        ChoosingTarget = null;
+                        StartCoroutine(PlayerChooseTarget());
+
+                        while (ChoosingTarget == null) {
+                            yield return null;
+                        }
+
+                        ChosenTarget = ChoosingTarget;
+
+                    }
+
+                    Debug.Log("Chosen Target: " + ChosenTarget.Name);
+
+                    StartCoroutine(CastAbilityOnTarget(ChosenAbility, Hero, ChosenTarget));
+                
+                    while (WaitingForLLM) {
+                        yield return null;
+                    }
+
+                    State = GameState.EnemyTurn;
+
+                }
+
+                yield return null; //wait a frame while waiting for input.
+
+            } while (State == GameState.PlayerTurn);
+
+            if (!IsGameOver()) {
+
+                do {
+
+                    foreach (Character E in Enemies) {
+
+                        if (E.IsDead()) {
+                            continue;
+                        }
+
+                        int AbilityToUseIndex = UnityEngine.Random.Range(0, E.OwnedAbilities.Count);
+
+                        Ability A = E.OwnedAbilities[AbilityToUseIndex];
+
+                        if (A.IsOffensive()) {
+                            StartCoroutine(CastAbilityOnTarget(A, E, Hero));
+                        } else {
+                            StartCoroutine(CastAbilityOnTarget(A, E, E));
+                        }
+
+                        while (WaitingForLLM) {
+                            yield return null;
+                        }
+
+                        State = GameState.PlayerTurn;
+
+                    }
+
+                } while (State == GameState.EnemyTurn);
+
+            }
+
+        } while (!IsGameOver());
+
+        Debug.Log("GAME OVER");
+
+        yield return null;
+
+    }
+
+    IEnumerator PlayerChooseTarget()
+    {
+
+
+
+        ChoosingTarget = null;
+
+        yield return null; // Frame refresh for input
+
+        List<Character> ChoosableEnemies = new List<Character>();
+
+        foreach (Character E in Enemies) {
+
+            if (!E.IsDead()) {
+                ChoosableEnemies.Add(E);
+            }
+
+        }
+
+        int Counter = 1;
+
+        string ChoiceString = "";
+
+        foreach (Character E in ChoosableEnemies) {
+
+            ChoiceString += $"{Counter}) {E.Name}: Health - {E.Health}.\n";
+            Counter++;
+        }
+
+        Debug.Log(ChoiceString);
+
+        while (ChoosingTarget == null) {
+            
+            if (Input.anyKeyDown) {
+                for (int i = 1; i <= ChoosableEnemies.Count; i++) {
+                    if (Input.GetKeyDown(i.ToString())) {
+
+                        ChoosingTarget = ChoosableEnemies[i - 1];
+
+                    }
+                }
+            }
+            
+            yield return null;
+        }
+
+    }
+
+    IEnumerator CastAbilityOnTarget(Ability A, Character Caster, Character Target)
+    {
+
+        WaitingForLLM = true;
+
+        Target.ApplyAbilityToCharacter(A);
+
+        Agent.grammar = FlavorTextGrammer;
+
+        string AbilityPrompt = PrepareAbilityPrompt(A, Caster, Target);
+
+        Task<string> AbilityFlavorTextTask = Agent.Chat(AbilityPrompt, null, null, false);
+
+        while (!AbilityFlavorTextTask.IsCompleted) {
+            yield return null;
+        }
+
+        WaitingForLLM = false;
+
+        UIHandler.Instance.DisplayStorybookText(AbilityFlavorTextTask.Result);
+
+        yield return new WaitForSeconds(5);
+
+        UIHandler.Instance.ShowDisableStorybookText(false);
+
+    }
+
+    string PrepareAbilityPrompt(Ability A, Character Caster, Character Target)
+    {
+
+        string DefensiveOffensive = A.Attack > 0 ? "Offensive" : "Defensive";
+        string HeroEnemy = Target.IsHero ? "Hero" : "Enemy";
+
+        string StatEffect = A.Attack > 0 ? $"-{A.Attack} Health" : $"+{A.Armor} Armor";
+
+        string StatusEffectString = A.ThisSEType == StatusEffectType.None ? "" : $"They also now have the status effect of {A.ThisSEType.ToString()}. ";
+
+        string CurrentStatusString = Target.Health >= Target.MaxHealth / 2 ? "Alive" : "Weak";
+
+        if (Target.IsDead()) {
+            CurrentStatusString = "Dead";
+        }
+
+        string ReturnString = $"You are a fantasy writer describing a battle between fantasy characters.Certain abilities are offensive, some are defensive. Some of them have an elemental power. {Caster.Name} cast the spell {A.Name} is a {DefensiveOffensive} spell that was used on {Target.Name}, who is a {HeroEnemy}. {Target.Name} now has {StatEffect}. {StatusEffectString}{Target.Name} is {CurrentStatusString}. Please use this information to craft a story of what happened.";
+
+        Debug.Log(ReturnString);
+
+        return ReturnString;
+
+    }
+
+    bool IsGameOver()
+    {
+
+        bool OneEnemyAlive = false;
+
+        foreach (Character E in Enemies) {
+            if (!E.IsDead()) {
+                OneEnemyAlive = true;
+                break;
+            }
+        }
+
+        return Hero.IsDead() || !OneEnemyAlive;
+
     }
 
 }
