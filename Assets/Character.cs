@@ -80,13 +80,22 @@ public class Character
         CurrentArmor += A.Armor;
         TakeDamage(A.Attack);
 
-   
+        if (A.Armor > 0) {
+            Debug.Log($"{Name} gains {A.Armor} Armor");
+        }
+
+        Debug.Log($"{Name}: H: {Health}, A: {CurrentArmor}");
+
         //TODO StatusEffect
 
     }
 
     public void TakeDamage(int Damage)
     {
+
+        if (Damage > 0) {
+            Debug.Log($"{Name} takes {Damage} damage.");
+        }
 
         int DamageThatArmorAbsorbed = Mathf.Min(CurrentArmor, Damage);
 
@@ -96,6 +105,8 @@ public class Character
         Health -= Damage;
 
         Health = Mathf.Clamp(Health, 0, MaxHealth);
+
+        Debug.Log($"Damage: {Damage}, Health: {Health}");
 
     }
 

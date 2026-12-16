@@ -20,7 +20,7 @@ public enum StatusEffectType
 {
     None,
     Burn,
-    Rusted,
+    Blinded,
     Frozen
 }
 
@@ -74,8 +74,8 @@ public struct StatusEffect
                 NameString = "Burn";
                 break;
 
-            case StatusEffectType.Rusted:
-                NameString = "Rusted";
+            case StatusEffectType.Blinded:
+                NameString = "Blinded";
                 break;
 
             case StatusEffectType.Frozen:
@@ -141,12 +141,12 @@ public class GameHandler : MonoBehaviour
     const string EnemyGenPrompt = "Please Generate the Name and Health stat for an enemy in a fantasy RPG. The health stat should be between 75-200. The name should be a first name and last name and nothing else - no prefixes or suffixes or additional names. Do not add a description of the character. Please do not include any offensive material.";
 
     
-    const string AbilityGenPrompt = "Please Generate the Name, Attack, ArmorGiven, and StatusEffect stats for an ability on a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. If Armor Given is higher than attack, this ability will be used as a defensive ability and it should be named as such. If there is no Status Effect, se_type should return 0. Else, it should returen 1, 2, or 3. Please do not include any offensive material.";
+    const string AbilityGenPrompt = "Please Generate the Name, Attack, ArmorGiven, and StatusEffect stats for an ability on a character in a fantasy RPG. The Attack stat should be between 1-99. The name should be creative. Do not add a description of the character. About 66% percent of the time, a status effect should be applied to an ability. If Armor Given is higher than attack, this ability will be used as a defensive ability and it should be named as such. For se_type, 0 means no status effect, 1 means Burn, 2 means Blinded, 3 means Frozen. The ability names should relate to the status effect they give. Please do not include any offensive material.";
     
     //We redefine this below so we can plug actual variables into it but this is the unaltered version.
     const string AbilityApplyPromptReadOnly = "You are a fantasy writer describing a battle between fantasy characters. Certain abilities are offensive, some are defensive. Some of them have an elemental power. [Caster] cast the spell [Spell] is a[Defensive / Offensive] spell that was used on [Target], who is a[Hero / Enemy]. [Target] now has [+Armor/-Health]. They also now have the status effect of [Burn/etc]. [Target] is [Alive/Weak/Dead]. Please use this information to craft a story of what happened. Only use 2-3 sentences.";
 
-    const string LocationPromptGrammar = "root ::= [A-Za-z ]{2,11}";
+    const string LocationPromptGrammar = "root ::= [A-Za-z]{2,11}";
 
     //Grammar generated with help from Claude AI.
     const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
@@ -174,6 +174,14 @@ public class GameHandler : MonoBehaviour
 
     bool WaitingForLLM = false;
     public bool WaitingForPlayerToMoveOffText = false;
+
+    [SerializeField] HealthGUIHandler HeroHealthGUI;
+
+    [SerializeField] HealthGUIHandler EnemyOneHealthGUI;
+    [SerializeField] HealthGUIHandler EnemyTwoHealthGUI;
+    [SerializeField] HealthGUIHandler EnemyThreeHealthGUI;
+
+    int ReceivedInput = 0;
 
     private void Awake()
     {
@@ -214,6 +222,12 @@ public class GameHandler : MonoBehaviour
         yield return GenerateCharacterDetails(false, Enemies[1]);
         yield return GenerateCharacterDetails(false, Enemies[2]);
 
+        HeroHealthGUI.SetLinkedCharacter(Hero);
+        EnemyOneHealthGUI.SetLinkedCharacter(Enemies[0]);
+        EnemyTwoHealthGUI.SetLinkedCharacter(Enemies[1]);
+        EnemyThreeHealthGUI.SetLinkedCharacter(Enemies[2]);
+
+
         Hero.PrintCharacterDetails();
         Enemies[0].PrintCharacterDetails();
         Enemies[1].PrintCharacterDetails();
@@ -238,7 +252,7 @@ public class GameHandler : MonoBehaviour
 
         string SelectedPrompt = IsPlayer ? HeroGenPrompt : EnemyGenPrompt;
 
-        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, false);
+        Task<string> _Task = Agent.Chat(SelectedPrompt, null, null, true);
 
         while (!_Task.IsCompleted) {
             yield return null;
@@ -252,8 +266,10 @@ public class GameHandler : MonoBehaviour
         ParseCharacterDetails(_Task.Result, out Name, out Health);
 
         C.Name = Name;
-        C.Health = int.Parse(Health);
+        C.Health = int.Parse(Health) * 6; //Artificially bump hero health.
         C.MaxHealth = C.Health;
+
+        bool HasOffensiveAbility = false;
 
         for (int i = 0; i < AbilitiesPerChar; i++) {
 
@@ -262,7 +278,7 @@ public class GameHandler : MonoBehaviour
             Agent.grammar = AbilityPromptGrammar;
             RandomizeLLMSeed();
 
-            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, true);
+            Task<string> AbilityTask = Agent.Chat(SelectedPrompt, null, null, false);
 
             while (!AbilityTask.IsCompleted) {
                 yield return null;
@@ -277,7 +293,24 @@ public class GameHandler : MonoBehaviour
 
             ParseAbilityDetails(AbilityTask.Result, out AbilityName, out Attack, out ArmorGiven, out String_StatusEffectType);
 
-            C.OwnedAbilities.Add(new Ability(AbilityName, int.Parse(Attack), int.Parse(ArmorGiven), StatusEffectType.None));
+            Ability NewAbility = new Ability(AbilityName, int.Parse(Attack), int.Parse(ArmorGiven), StatusEffectType.None);
+            
+            if (NewAbility.IsOffensive()) {
+                HasOffensiveAbility = true;
+            } else if (i == AbilitiesPerChar - 1 && !HasOffensiveAbility) {
+                
+                //Guarantee at least one offensive ability.
+                
+                string Temp = "";
+
+                Temp = Attack;
+
+                Attack = ArmorGiven;
+                ArmorGiven = Temp;
+
+            }
+
+            C.OwnedAbilities.Add(new Ability(AbilityName, int.Parse(Attack), int.Parse(ArmorGiven), (StatusEffectType)int.Parse(String_StatusEffectType)));
 
         }
 
@@ -384,15 +417,13 @@ public class GameHandler : MonoBehaviour
 
             do {
 
-                int AbilityChosen = -1;
+                TextUIHandler.Instance.DisplayPlayerAbilityChoiceText(Hero.OwnedAbilities);
 
-                if (Input.GetKeyDown(KeyCode.Alpha1)) {
-                    AbilityChosen = 0;
-                } else if (Input.GetKeyDown(KeyCode.Alpha2)) {
-                    AbilityChosen = 1;
-                } else if (Input.GetKeyDown(KeyCode.Alpha3)) {
-                    AbilityChosen = 2;
+                while (WaitingForPlayerToMoveOffText) {
+                    yield return null;
                 }
+
+                int AbilityChosen = ReceivedInput - 1;
 
                 if (AbilityChosen > -1) {
 
@@ -402,23 +433,34 @@ public class GameHandler : MonoBehaviour
                     if (ChosenAbility.IsOffensive()) {
 
                         ChoosingTarget = null;
-                        StartCoroutine(PlayerChooseTarget());
 
-                        while (ChoosingTarget == null) {
+                        List<Character> AliveEnemies = new List<Character>();
+
+                        foreach (Character E in Enemies) {
+                            if (!E.IsDead()) {
+                                AliveEnemies.Add(E);
+                            }
+                        }
+
+                        TextUIHandler.Instance.DisplayEnemyTargetChoiceText(AliveEnemies);
+
+                        while (WaitingForPlayerToMoveOffText) {
                             yield return null;
                         }
+
+                        ChoosingTarget = AliveEnemies[ReceivedInput];
 
                         ChosenTarget = ChoosingTarget;
 
                     }
 
-                    Debug.Log("Chosen Target: " + ChosenTarget.Name);
+                    TextUIHandler.Instance.DisplayStorybookText($"{Hero.Name} casts {ChosenAbility.Name} on {ChosenTarget.Name}.");
 
-                    StartCoroutine(CastAbilityOnTarget(ChosenAbility, Hero, ChosenTarget));
-                
-                    while (WaitingForLLM) {
+                    while (WaitingForPlayerToMoveOffText) {
                         yield return null;
                     }
+
+                    yield return StartCoroutine(CastAbilityOnTarget(ChosenAbility, Hero, ChosenTarget));
 
                     State = GameState.EnemyTurn;
 
@@ -442,14 +484,26 @@ public class GameHandler : MonoBehaviour
 
                         Ability A = E.OwnedAbilities[AbilityToUseIndex];
 
-                        if (A.IsOffensive()) {
-                            StartCoroutine(CastAbilityOnTarget(A, E, Hero));
-                        } else {
-                            StartCoroutine(CastAbilityOnTarget(A, E, E));
-                        }
 
-                        while (WaitingForLLM) {
-                            yield return null;
+
+                        if (A.IsOffensive()) {
+
+                            TextUIHandler.Instance.DisplayStorybookText($"{E.Name} casts {A.Name} on {Hero.Name}.");
+
+                            while (WaitingForPlayerToMoveOffText) {
+                                yield return null;
+                            }
+
+                            yield return StartCoroutine(CastAbilityOnTarget(A, E, Hero));
+                        } else {
+
+                            TextUIHandler.Instance.DisplayStorybookText($"{E.Name} casts {A.Name} on {E.Name}.");
+
+                            while (WaitingForPlayerToMoveOffText) {
+                                yield return null;
+                            }
+
+                            yield return StartCoroutine(CastAbilityOnTarget(A, E, E));
                         }
 
                         State = GameState.PlayerTurn;
@@ -462,7 +516,11 @@ public class GameHandler : MonoBehaviour
 
         } while (!IsGameOver());
 
-        Debug.Log("GAME OVER");
+        TextUIHandler.Instance.DisplayStorybookText($"GAME OVER");
+
+        while (WaitingForPlayerToMoveOffText) {
+            yield return null;
+        }
 
         yield return null;
 
@@ -585,9 +643,10 @@ public class GameHandler : MonoBehaviour
 
     }
 
-    public void TextIsDone()
+    public void TextIsDone(int InputChoice = -1)
     {
         WaitingForPlayerToMoveOffText = false;
+        ReceivedInput = InputChoice;
     }
 
 }
