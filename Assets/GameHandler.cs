@@ -146,7 +146,7 @@ public class GameHandler : MonoBehaviour
     //We redefine this below so we can plug actual variables into it but this is the unaltered version.
     const string AbilityApplyPromptReadOnly = "You are a fantasy writer describing a battle between fantasy characters. Certain abilities are offensive, some are defensive. Some of them have an elemental power. [Caster] cast the spell [Spell] is a[Defensive / Offensive] spell that was used on [Target], who is a[Hero / Enemy]. [Target] now has [+Armor/-Health]. They also now have the status effect of [Burn/etc]. [Target] is [Alive/Weak/Dead]. Please use this information to craft a story of what happened. Only use 2-3 sentences.";
 
-    const string LocationPromptGrammar = "root ::= [A-Za-z]{2,11}";
+    const string LocationPromptGrammar = "root ::= [A-Za-z]{2,10}";
 
     //Grammar generated with help from Claude AI.
     const string CharacterPromptGrammar = "root ::= \"Name: \" name \" \" name \" Health: \" health \n" +
@@ -189,8 +189,8 @@ public class GameHandler : MonoBehaviour
         Instance = this;
 
         _LLM = GetComponent<LLM>();
-        //_LLM.SetLora("storybookLoRA.gguf");
-        
+        //_LLM.SetLora("storybookLoRA.gguf", 0f);
+
         Agent = GetComponent<LLMUnity.LLMAgent>();
         RandomizeLLMSeed();
     }
@@ -391,6 +391,8 @@ public class GameHandler : MonoBehaviour
 
         Debug.Log("MainGameLoop Starting");
 
+        _LLM.SetLoraWeight("storybookLoRA.gguf", 1f);
+
         //_LLM.SetLora("storybookLoRA.gguf");
 
         bool GameOver = false;
@@ -460,6 +462,8 @@ public class GameHandler : MonoBehaviour
                         yield return null;
                     }
 
+                    TextUIHandler.Instance.InstaSetText("Writing story...");
+
                     yield return StartCoroutine(CastAbilityOnTarget(ChosenAbility, Hero, ChosenTarget));
 
                     State = GameState.EnemyTurn;
@@ -494,7 +498,16 @@ public class GameHandler : MonoBehaviour
                                 yield return null;
                             }
 
+                            TextUIHandler.Instance.DisplayStorybookText($"{Hero.Name} takes {A.Attack} damage.");
+
+                            while (WaitingForPlayerToMoveOffText) {
+                                yield return null;
+                            }
+
+                            TextUIHandler.Instance.InstaSetText("Writing story...");
+
                             yield return StartCoroutine(CastAbilityOnTarget(A, E, Hero));
+
                         } else {
 
                             TextUIHandler.Instance.DisplayStorybookText($"{E.Name} casts {A.Name} on {E.Name}.");
@@ -502,6 +515,14 @@ public class GameHandler : MonoBehaviour
                             while (WaitingForPlayerToMoveOffText) {
                                 yield return null;
                             }
+
+                            TextUIHandler.Instance.DisplayStorybookText($"{E.Name} gains {A.Armor} armor.");
+
+                            while (WaitingForPlayerToMoveOffText) {
+                                yield return null;
+                            }
+
+                            TextUIHandler.Instance.InstaSetText("Writing story...");
 
                             yield return StartCoroutine(CastAbilityOnTarget(A, E, E));
                         }

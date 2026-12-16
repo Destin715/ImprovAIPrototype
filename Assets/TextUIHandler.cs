@@ -69,7 +69,7 @@ public class TextUIHandler : MonoBehaviour
 
         if (CurrentFullText != "" && CurrentFullText != CurrentDisplayText) {
 
-            if (!InputText && Input.GetKeyDown(KeyCode.Return)) {
+            if (Input.GetKeyDown(KeyCode.Return)) {
                 CurrentDisplayText = CurrentFullText;
             }  else {
 
@@ -119,7 +119,7 @@ public class TextUIHandler : MonoBehaviour
 
         foreach (Ability A in AbilitiesToShow) {
             AbilityText += $"{Counter + 1}) {A.Name}\n";
-            AbilityText += A.IsOffensive() ? $"Damage Dealt: {A.Attack}" : $"Armor Given: {A.Armor}\n";
+            AbilityText += A.IsOffensive() ? $"Damage Dealt: {A.Attack}\n" : $"Armor Given: {A.Armor}\n";
             AbilityText += A.ThisSEType == StatusEffectType.None ? "\n\n" : $"Status Effect: {A.ThisSEType.ToString()}\n\n";
             Counter++;
         }
@@ -169,6 +169,13 @@ public class TextUIHandler : MonoBehaviour
         TotalInputChoices = Counter;
         InputChoice = 0;
 
+    }
+
+    public void InstaSetText(string Text)
+    {
+        StorybookTMP.text = Text;
+        CurrentDisplayText = Text;
+        CurrentFullText = Text;
     }
 
 

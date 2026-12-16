@@ -1377,8 +1377,8 @@ MonoBehaviour:
   _model: gemma-3-4b-it-Q4_K_M.gguf
   _flashAttention: 0
   _reasoning: 0
-  _lora: 
-  _loraWeights: 
+  _lora: storybookLoRA.gguf
+  _loraWeights: 0
   dontDestroyOnLoad: 1
   _embeddingsOnly: 0
   _embeddingLength: 2560
